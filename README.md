@@ -3,7 +3,7 @@
 Site estático + duas funções no Vercel:
 
 - `api/instagram.js` busca seguidores e os números dos 3 reels em destaque (views, likes, shares). Cache de 1 hora.
-- `api/refresh-token.js` renova o token do Instagram toda segunda-feira, às 9h de Brasília.
+- `api/refresh-token.js` renova o token toda segunda-feira, às 9h de Brasília, quando ele for do tipo que expira.
 
 Enquanto o token não estiver configurado, o site mostra os números fixos de antes. Nada quebra.
 
@@ -11,16 +11,19 @@ Enquanto o token não estiver configurado, o site mostra os números fixos de an
 
 ## Parte 1: gerar o token na Meta (uma vez só)
 
-1. **Conta profissional.** No app do Instagram, confira se o @diantedascameras é conta de **Criador** ou **Empresa**: Configurações > Tipo de conta e ferramentas.
-2. Entre em **developers.facebook.com** com seu Facebook e clique em **Meus apps > Criar app**.
-3. No caso de uso, escolha a opção do **Instagram** ("Gerenciar mensagens e conteúdo no Instagram"). Tipo de app: **Empresa**. Dê um nome, por exemplo "Mídia Kit".
-4. No painel do app, abra **Instagram > Configuração da API com login do Instagram**.
-5. Na etapa **Gerar tokens de acesso**, clique em **Adicionar conta**, entre com o @diantedascameras e autorize as permissões, incluindo as de **insights**. Elas liberam views e compartilhamentos.
-6. Clique em **Gerar token** e copie o código (começa com `IGAA...`). Ele vale 60 dias.
+Apps criados na Meta a partir de 2026 usam um **token de usuário do sistema**, que **não expira**.
 
-O app pode ficar em **modo de desenvolvimento**. Como só a sua conta será lida, não precisa de revisão da Meta.
+Já feito: conta de desenvolvedor, app **Midia Kit Rissotto** e ligação ao portfólio empresarial **diantedascameras**, dono do @diantedascameras.
 
-Se a Meta pedir que a conta seja testadora: em **Funções do app > Funções**, adicione o @diantedascameras como **Testador do Instagram**. Depois, no Instagram, aceite em Configurações > Apps e sites > Convites de testador.
+1. Abra **business.facebook.com > Configurações > Usuários > Usuários do sistema** no portfólio **diantedascameras**.
+2. Clique em **Adicionar**, dê um nome (por exemplo "site-midia-kit") e escolha a função **Funcionário**.
+3. No usuário criado, clique em **Atribuir ativos** e marque:
+   - **Apps > Midia Kit Rissotto**, com controle total;
+   - **Contas do Instagram > @diantedascameras**, com acesso a conteúdo e insights.
+4. Clique em **Gerar token**, escolha o app **Midia Kit Rissotto**, validade **Nunca** e só estas permissões: `instagram_basic`, `instagram_manage_insights` e `pages_read_engagement`.
+5. Copie o token (começa com `EAA...`). Ele aparece uma vez só.
+
+O ID da conta do Instagram (`17841467058318090`) já está no código. Não precisa configurar.
 
 ---
 
@@ -36,17 +39,11 @@ Se a Meta pedir que a conta seja testadora: em **Funções do app > Funções**,
 
 ---
 
-## Parte 3: renovação automática do token (recomendado)
+## Parte 3: renovação do token
 
-Sem esta parte, você precisa repetir a Parte 1, passo 6, a cada 60 dias e trocar o `IG_ACCESS_TOKEN`.
+Com o token de usuário do sistema (`EAA...`), **não há nada a renovar**: ele não expira. O agendamento semanal só confirma isso.
 
-1. No Vercel, vá em **Storage > Create Database > Edge Config**, crie e conecte ao projeto. A variável `EDGE_CONFIG` é criada sozinha.
-2. Dentro do Edge Config, em **Items**, adicione a chave `ig_access_token` com o token como valor, entre aspas: `"IGAA..."`.
-3. Em **Account Settings > Tokens**, crie um token do Vercel e salve no projeto como a variável `VERCEL_API_TOKEN`.
-   Se o projeto estiver dentro de um time, crie também `VERCEL_TEAM_ID` com o ID do time (fica em Team Settings).
-4. Faça **Redeploy** de novo.
-
-Toda segunda-feira o Vercel chama `/api/refresh-token`, renova o token na Meta e grava o novo no Edge Config.
+O Edge Config só é necessário se um dia você trocar para um token do login do Instagram (`IGAA...`), que vence a cada 60 dias.
 
 ---
 
@@ -55,8 +52,8 @@ Toda segunda-feira o Vercel chama `/api/refresh-token`, renova o token na Meta e
 | O que você vê | O que fazer |
 |---|---|
 | `/api/instagram` mostra "Token do Instagram não configurado" | Confira o nome da variável `IG_ACCESS_TOKEN` e faça Redeploy. |
-| Erro com "Invalid OAuth access token" | O token expirou ou foi copiado incompleto. Gere de novo (Parte 1, passo 6). |
-| Seguidores aparecem, mas views e shares continuam fixos | Faltou autorizar as permissões de insights no passo 5. Gere o token de novo marcando essas permissões. |
+| Erro com "Invalid OAuth access token" | O token foi copiado incompleto ou o usuário do sistema foi removido. Gere de novo (Parte 1, passo 4). |
+| Seguidores aparecem, mas views e shares continuam fixos | Faltou a permissão `instagram_manage_insights` no passo 4. Gere o token de novo marcando essas permissões. |
 | Os cases não trocam a capa | Confira se os reels ainda existem no perfil com os mesmos links. |
 
 O código-fonte legível está em `src/MediaKit.jsx`. Para trocar os reels em destaque, a lista é `FEATURED_SHORTCODES` (o código depois de `/reel/` ou `/p/` no link do post). O `app.js` é a versão compilada desse arquivo.

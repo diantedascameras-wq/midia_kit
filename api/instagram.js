@@ -4,18 +4,32 @@
 
 import { getToken } from "./_lib/token.js";
 
-const IG = "https://graph.instagram.com";
+// Dois tipos de token funcionam:
+// - Token de usuário do sistema da Meta (começa com "EAA"): usa graph.facebook.com + ID da conta do Instagram.
+//   É o caminho dos apps criados a partir de 2026 e o token não expira.
+// - Token do login do Instagram (começa com "IGAA"): usa graph.instagram.com/me.
+const IG_USER_ID = process.env.IG_USER_ID || "17841467058318090"; // @diantedascameras
+const FB_VERSION = "v25.0";
 const MEDIA_FIELDS =
   "id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count";
 const MAX_PAGES = 10; // até ~500 posts procurando os destaques
 
-async function ig(path, token) {
-  const sep = path.includes("?") ? "&" : "?";
-  const r = await fetch(`${IG}${path}${sep}access_token=${encodeURIComponent(token)}`);
+function apiFor(token) {
+  if (token.startsWith("EA")) {
+    const base = `https://graph.facebook.com/${FB_VERSION}`;
+    return { base, me: `/${IG_USER_ID}`, profileFields: "username,name,followers_count,follows_count,media_count" };
+  }
+  return { base: "https://graph.instagram.com", me: "/me", profileFields: "user_id,username,name,followers_count,follows_count,media_count" };
+}
+
+async function call(base, pathOrUrl, token) {
+  let url = pathOrUrl.startsWith("http") ? pathOrUrl : `${base}${pathOrUrl}`;
+  url = url.replace(/([?&])access_token=[^&]*&?/, "$1").replace(/[?&]$/, "");
+  const sep = url.includes("?") ? "&" : "?";
+  const r = await fetch(`${url}${sep}access_token=${encodeURIComponent(token)}`);
   const data = await r.json().catch(() => ({}));
   if (!r.ok || data.error) {
-    const msg = data?.error?.message || `HTTP ${r.status}`;
-    const err = new Error(msg);
+    const err = new Error(data?.error?.message || `HTTP ${r.status}`);
     err.code = data?.error?.code;
     throw err;
   }
@@ -42,16 +56,16 @@ function slim(m) {
   };
 }
 
-async function insights(id, token) {
+async function insights(ig, id) {
   // "views" e "shares" exigem a permissão instagram_business_manage_insights.
   try {
-    const d = await ig(`/${id}/insights?metric=views,shares,saved,reach`, token);
+    const d = await ig(`/${id}/insights?metric=views,shares,saved,reach`);
     const out = {};
     for (const it of d.data || []) out[it.name] = it.values?.[0]?.value ?? it.total_value?.value ?? null;
     return out;
   } catch {
     try {
-      const d = await ig(`/${id}/insights?metric=views`, token);
+      const d = await ig(`/${id}/insights?metric=views`);
       return { views: d.data?.[0]?.values?.[0]?.value ?? null };
     } catch {
       return {};
@@ -72,14 +86,17 @@ export default async function handler(req, res) {
     .filter((s) => /^[A-Za-z0-9_-]{5,20}$/.test(s))
     .slice(0, 6);
 
+  const api = apiFor(token);
+  const ig = (p) => call(api.base, p, token);
+
   try {
-    const profile = await ig("/me?fields=user_id,username,name,followers_count,follows_count,media_count", token);
+    const profile = await ig(`${api.me}?fields=${api.profileFields}`);
 
     const recent = [];
     const featured = {};
-    let next = `/me/media?fields=${MEDIA_FIELDS}&limit=50`;
+    let next = `${api.me}/media?fields=${MEDIA_FIELDS}&limit=50`;
     for (let page = 0; page < MAX_PAGES && next; page++) {
-      const d = await ig(next, token);
+      const d = await ig(next);
       for (const m of d.data || []) {
         const s = slim(m);
         if (recent.length < 12) recent.push(s);
@@ -88,12 +105,12 @@ export default async function handler(req, res) {
       const allFound = wanted.every((w) => featured[w]);
       if (allFound && recent.length >= 12) break;
       const nextUrl = d.paging?.next;
-      next = nextUrl ? nextUrl.replace(IG, "").replace(/([?&])access_token=[^&]*&?/, "$1") : null;
+      next = nextUrl || null;
     }
 
     await Promise.all(
       Object.values(featured).map(async (f) => {
-        Object.assign(f, await insights(f.id, token));
+        Object.assign(f, await insights(ig, f.id));
       })
     );
 

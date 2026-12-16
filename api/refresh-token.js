@@ -12,6 +12,9 @@ export default async function handler(req, res) {
 
   const token = await getToken();
   if (!token) return res.status(503).json({ ok: false, error: "Token do Instagram não configurado" });
+  if (token.startsWith("EA")) {
+    return res.status(200).json({ ok: true, note: "Token de usuário do sistema da Meta: não expira, nada a renovar." });
+  }
 
   const r = await fetch(
     `https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(token)}`
